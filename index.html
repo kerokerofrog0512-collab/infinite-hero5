@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>無限育成勇者 完全版＋遊び方</title>
+<style>
+body{background:#0f172a;color:white;text-align:center;font-family:sans-serif;overflow-x:hidden;}
+.stat,.equipBox,.box{background:#1e293b;margin:5px;padding:10px;border-radius:10px;}
+.quest{background:#1d4ed8;margin:8px;padding:15px;border-radius:10px;cursor:pointer;}
+button{padding:10px;margin:5px;border:none;border-radius:10px;background:#ef4444;color:white;cursor:pointer;}
+#log{height:150px;overflow:auto;background:#020617;margin:10px;padding:10px;text-align:left;}
+.N{color:#aaa;} .R{color:#4ade80;} .SR{color:#60a5fa;}
+.SSR{color:#f472b6;font-weight:bold;} .UR{color:gold;font-weight:bold;text-shadow:0 0 5px gold;}
+#boss{background:#f59e0b;margin:10px;padding:15px;border-radius:10px;display:none;}
+#retryBtn{display:none;}
+/* パーティクル用 */
+.particle{position:absolute;width:8px;height:8px;border-radius:50%;pointer-events:none;}
+#howTo{display:none; text-align:left; margin:auto; max-width:600px; background:#1e293b; padding:10px; border-radius:10px;}
+</style>
+</head>
+<body>
+
+<h1>無限育成勇者</h1>
+
+<div class="stat">
+Lv:<span id="lv"></span>
+EXP:<span id="exp"></span>/<span id="next"></span>
+G:<span id="gold"></span><br>
+ATK:<span id="atk"></span>
+</div>
+
+<div class="box">
+放置EXP:<span id="idleExp"></span>/5秒<br>
+放置G:<span id="idleGold"></span>/5秒
+</div>
+
+<h2>⚔ 武器</h2>
+<div id="weaponList" class="equipBox"></div>
+
+<h2>🛡 防具</h2>
+<div id="armorList" class="equipBox"></div>
+
+<h2>📜 クエスト</h2>
+<div id="quests"></div>
+
+<h2>👹 ボス</h2>
+<div id="boss">
+<div id="bossInfo"></div>
+<div>残り時間: <span id="bossTimerDisplay"></span>s</div>
+<button id="attackBtn">攻撃開始</button>
+</div>
+
+<h2>🎲 ガチャ</h2>
+<button onclick="gachaWeapon(1)">武器単発 (G:250)</button>
+<button onclick="gachaWeapon(10)">武器10連 (G:2500)</button>
+<button onclick="gachaWeapon(100)">武器100連 (G:25000)</button>
+<br>
+<button onclick="gachaArmor(1)">防具単発 (G:250)</button>
+<button onclick="gachaArmor(10)">防具10連 (G:2500)</button>
+<button onclick="gachaArmor(100)">防具100連 (G:25000)</button>
+<br>
+<button id="saveBtn">💾 セーブ</button>
+<button id="loadBtn">📂 ロード</button>
+<br>
+<button id="retryBtn">再戦</button>
+<br>
+<button id="howToBtn">📖 遊び方</button>
+<div id="howTo">
+<h3>遊び方</h3>
+<ul>
+<li>３つのクエストから１つにクエストを選ぶ</li>
+<li>クエストが成功すると書いてある経験値とゴールドを獲得できる</li>
+<li>失敗すると書いてあるゴールドの5倍のゴールドがなくなる</li>
+<li>レベルが１０の倍数になるとボスが出てくる制限時間内に倒せ!!!</li>
+</ul>
+</div>
+
+<div id="log"></div>
+
+<script>
+// ===== 要素 =====
+const lv=document.getElementById("lv"), exp=document.getElementById("exp"), next=document.getElementById("next");
+const gold=document.getElementById("gold"), atkEl=document.getElementById("atk");
+const weaponList=document.getElementById("weaponList"), armorList=document.getElementById("armorList");
+const quests=document.getElementById("quests"), logEl=document.getElementById("log");
+const idleExpEl=document.getElementById("idleExp"), idleGoldEl=document.getElementById("idleGold");
+const saveBtn=document.getElementById("saveBtn"), loadBtn=document.getElementById("loadBtn");
+const bossDiv=document.getElementById("boss"), bossInfo=document.getElementById("bossInfo");
+const bossTimerDisplay=document.getElementById("bossTimerDisplay");
+const attackBtn=document.getElementById("attackBtn"), retryBtn=document.getElementById("retryBtn");
+const howToBtn=document.getElementById("howToBtn"), howToDiv=document.getElementById("howTo");
+
+// ===== データ =====
+let data={lv:1,exp:0,next:10,gold:100,weapons:{},armors:{},boss:null,timerInterval:null};
+
+// ===== レア順 =====
+const rarityOrder={UR:5,SSR:4,SR:3,R:2,N:1};
+
+// ===== 武器/防具 =====
+const weaponPool=[
+{name:"木の棒",atk:1,expAdd:1,rarity:"N"},
+{name:"鉄の剣",atk:5,expAdd:2,rarity:"R"},
+{name:"炎の剣",atk:15,expAdd:5,rarity:"SR"},
+{name:"聖剣",atk:30,expAdd:10,rarity:"SSR"},
+{name:"神剣",atk:60,expAdd:20,rarity:"UR"},
+{name:"エクスカリバー",atk:100,expAdd:50,rarity:"UR"}
+];
+const armorPool=[
+{name:"布の服",goldAdd:1,rarity:"N"},
+{name:"革の鎧",goldAdd:2,rarity:"R"},
+{name:"鉄の鎧",goldAdd:5,rarity:"SR"},
+{name:"聖鎧",goldAdd:10,rarity:"SSR"},
+{name:"神の鎧",goldAdd:20,rarity:"UR"}
+];
+
+// ===== 抽選 =====
+function draw(pool){let r=Math.random();if(r<0.01)return pool[4];if(r<0.05)return pool[3];if(r<0.15)return pool[2];if(r<0.4)return pool[1];return pool[0];}
+
+// ===== パーティクル =====
+function createParticle(color){
+  const p=document.createElement("div");
+  p.className="particle";
+  p.style.background=color;
+  p.style.left=(window.innerWidth/2 + (Math.random()*200-100))+"px";
+  p.style.top=(window.innerHeight/2 + (Math.random()*100-50))+"px";
+  document.body.appendChild(p);
+  const dx=(Math.random()-0.5)*10, dy=-Math.random()*5-2;
+  let lifetime=50;
+  const interval=setInterval(()=>{
+    const x=parseFloat(p.style.left), y=parseFloat(p.style.top);
+    p.style.left=(x+dx)+"px"; p.style.top=(y+dy)+"px";
+    lifetime--;
+    if(lifetime<=0){clearInterval(interval);p.remove();}
+  },16);
+}
+
+// ===== ガチャ =====
+function gachaWeapon(n){
+  const cost=250*n;
+  if(data.gold<cost){log("💰 お金が足りません"); return;}
+  data.gold-=cost;
+  for(let i=0;i<n;i++){
+    let w=draw(weaponPool);
+    if(!data.weapons[w.name]) data.weapons[w.name]={count:0,rarity:w.rarity,atk:w.atk,expAdd:w.expAdd};
+    data.weapons[w.name].count++;
+    log(`<span class="${w.rarity}">${w.name}</span>を入手`);
+    if(w.rarity=="SSR"||w.rarity=="UR") createParticle(w.rarity=="UR"?"gold":"#f472b6");
+    else createParticle("#fff");
+  }
+  update();
+}
+function gachaArmor(n){
+  const cost=250*n;
+  if(data.gold<cost){log("💰 お金が足りません"); return;}
+  data.gold-=cost;
+  for(let i=0;i<n;i++){
+    let a=draw(armorPool);
+    if(!data.armors[a.name]) data.armors[a.name]={count:0,rarity:a.rarity,goldAdd:a.goldAdd};
+    data.armors[a.name].count++;
+    log(`<span class="${a.rarity}">${a.name}</span>を入手`);
+    if(a.rarity=="SSR"||a.rarity=="UR") createParticle(a.rarity=="UR"?"gold":"#f472b6");
+    else createParticle("#fff");
+  }
+  update();
+}
+
+// ===== ATK =====
+function getAtk(){let t=data.lv*2;for(let k in data.weapons) t+=data.weapons[k].atk*data.weapons[k].count;return t;}
+
+// ===== 放置 =====
+function calcIdle(){
+  let expSum=0, goldSum=0;
+  for(let k in data.weapons) expSum+=data.weapons[k].expAdd*data.weapons[k].count;
+  for(let k in data.armors) goldSum+=data.armors[k].goldAdd*data.armors[k].count;
+  return {exp:expSum, gold:goldSum};
+}
+setInterval(()=>{let i=calcIdle();data.exp+=i.exp;data.gold+=i.gold;levelUp();update();},5000);
+
+// ===== レベルアップ =====
+function levelUp(){while(data.exp>=data.next){data.exp-=data.next;data.lv++;data.next=Math.floor(data.next*1.15);log("⬆️ レベルアップ！");if(data.lv%10===0)spawnBoss();}}
+
+// ===== 更新 =====
+function update(){
+  lv.textContent=data.lv; exp.textContent=Math.floor(data.exp); next.textContent=data.next; gold.textContent=Math.floor(data.gold);
+  atkEl.textContent=getAtk();
+  let idle=calcIdle(); idleExpEl.textContent=idle.exp; idleGoldEl.textContent=idle.gold;
+  let whtml=""; Object.entries(data.weapons).sort((a,b)=>rarityOrder[b[1].rarity]-rarityOrder[a[1].rarity]).forEach(([k,v])=>{whtml+=`<span class="${v.rarity}">${k}×${v.count}</span><br>`;}); weaponList.innerHTML=whtml||"なし";
+  let ahtml=""; Object.entries(data.armors).sort((a,b)=>rarityOrder[b[1].rarity]-rarityOrder[a[1].rarity]).forEach(([k,v])=>{ahtml+=`<span class="${v.rarity}">${k}×${v.count}</span><br>`;}); armorList.innerHTML=ahtml||"なし";
+  if(data.boss){bossDiv.style.display="block";bossInfo.textContent=`${data.boss.name} Lv${data.boss.lv} HP:${Math.max(0,Math.floor(data.boss.hp))}`;}
+  else bossDiv.style.display="none";
+}
+
+// ===== クエスト =====
+const questList=[{name:"猫探し",description:"私のかわいい猫がどっか行っちゃったわ。探してくれないかしら"},{name:"ドラゴン討伐",description:"森にドラゴンが出た。すぐに倒してくれ！！"},{name:"森の掃除",description:"森にゴミがいっぱい。片付けてほしい！"},{name:"薬草採取",description:"病気の人に薬草を届けてくれ！"},{name:"盗賊退治",description:"村に盗賊が現れた。捕まえてほしい！"},{name:"川の橋修理",description:"川にかかる橋が壊れた。修理してほしい！"},{name:"羊の世話",description:"迷子の羊を連れ帰ってくれ！"},{name:"王様の護衛",description:"王様が森に行く。護衛して守ってほしい！"},{name:"魔法書探し",description:"古い魔法書を塔から探し出してくれ！"},{name:"洞窟の探索",description:"洞窟に宝物があるらしい。調査してほしい！"}];
+function calcSuccessRate(h,q,a){let base=50+(h-q)*5+a/10;return Math.min(Math.max(base,10),95);}
+function gen(){quests.innerHTML="";for(let i=0;i<3;i++){let extra=(Math.random()<0.1)?10:Math.floor(Math.random()*11)-5;let qLv=Math.max(1,data.lv+extra);let q=questList[Math.floor(Math.random()*questList.length)];let expGain=qLv*2;let goldGain=qLv*3;let successRate=Math.floor(calcSuccessRate(data.lv,qLv,getAtk()));let d=document.createElement("div");d.className="quest";d.innerHTML=`Lv${qLv} ${q.name} (成功率:${successRate}%)<br>${q.description}<br>EXP:${expGain} G:${goldGain}`;d.onclick=()=>{let roll=Math.random()*100;if(roll<=successRate){data.exp+=expGain;data.gold+=goldGain;log(`✅ ${q.name} 成功！EXP ${expGain} G ${goldGain}獲得`);}else{let lose=Math.min(data.gold,goldGain*5);data.gold-=lose;log(`❌ ${q.name} 失敗！ゴールド${lose}減少`);}levelUp();update();gen();};quests.appendChild(d); }}
+
+// ===== ボス =====
+function spawnBoss(level=null){if(data.timerInterval)clearInterval(data.timerInterval);const bossLv=level!==null?level:data.lv;const baseAtk=bossLv*2;const hp=baseAtk*100;data.boss={name:"ボス",lv:bossLv,hp:hp,remainingTime:10};bossTimerDisplay.textContent=data.boss.remainingTime;bossDiv.style.display="block";retryBtn.style.display="none";log(`👹 ボス Lv${bossLv} が現れた！攻撃開始でタイマーが始まる！`);update();}
+
+// ===== 攻撃 =====
+attackBtn.onclick=()=>{if(!data.boss)return;if(!data.timerInterval){data.timerInterval=setInterval(()=>{data.boss.remainingTime-=1;bossTimerDisplay.textContent=data.boss.remainingTime;if(data.boss.remainingTime<=0){clearInterval(data.timerInterval);data.timerInterval=null;log("⏱ 時間切れ！ボスを逃した。");data.boss=null;bossDiv.style.display="none";retryBtn.style.display="inline-block";update();}},1000);}const dmg=getAtk();data.boss.hp-=dmg;log(`⚔ ボスに${dmg}ダメージ！`);if(data.boss.hp<=0){clearInterval(data.timerInterval);data.timerInterval=null;log("🏆 ボスを倒した！エクスカリバーを入手！");if(!data.weapons["エクスカリバー"])data.weapons["エクスカリバー"]={count:0,rarity:"UR",atk:100,expAdd:50};data.weapons["エクスカリバー"].count++;data.exp+=data.boss.lv*50;data.gold+=data.boss.lv*50;data.boss=null;gen();update();}update();};
+
+// ===== 再戦 =====
+retryBtn.onclick=()=>{if(!data.boss){const baseLv=data.lv-(data.lv%10);spawnBoss(baseLv);}};  
+
+// ===== セーブ/ロード =====
+saveBtn.onclick=()=>{localStorage.setItem("heroData",JSON.stringify(data));log("💾 セーブしました");};
+loadBtn.onclick=()=>{const saved=localStorage.getItem("heroData");if(saved){data=JSON.parse(saved);update();gen();log("📂 ロードしました");}else log("⚠️ セーブデータがありません");};
+
+// ===== ログ =====
+function log(t){logEl.innerHTML=t+"<br>"+logEl.innerHTML;}
+
+// ===== 遊び方ボタン =====
+howToBtn.onclick=()=>{howToDiv.style.display=(howToDiv.style.display==="none")?"block":"none";}
+
+// ===== 初期 =====
+update();
+gen();
+</script>
+</body>
+</html>
